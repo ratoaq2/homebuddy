@@ -89,6 +89,32 @@ def test_detect_short_dip_keeps_run_when_the_level_changes_later(day_start: date
     ]
 
 
+def test_detect_jump_splits_run_when_the_device_starts_or_stops(day_start: datetime) -> None:
+    # A load of 4500 W runs at the start and at the end of a 16 A charge. It runs before the charge and continues
+    # after it, without a dip. 4500 W looks like 6 A.
+    load, charge = BASELINE_W + 4500, BASELINE_W + LEVELS[16]
+    profile = [(10, BASELINE_W), (8, load), (100, charge + 4500), (150, charge), (50, charge + 4500), (60, load)]
+    points = make_points(day_start, [*profile, (10, BASELINE_W)])
+    runs = detect_runs(points, BASELINE_W, EV)
+
+    # The 4 minutes of the load before the charge are shorter than the minimum run. The load after it is a run.
+    assert [(r.level_w, r.start, r.end) for r in runs] == [
+        (LEVELS[16], day_start + timedelta(seconds=18 * 30), day_start + timedelta(seconds=318 * 30)),
+        (LEVELS[6], day_start + timedelta(seconds=318 * 30), day_start + timedelta(seconds=378 * 30)),
+    ]
+
+
+def test_detect_jump_keeps_run_when_a_load_starts_in_it(day_start: datetime) -> None:
+    # A load of 4500 W in a 6 A charge looks like 12 A. Its jump is too small for 12 A, so the charge does not split.
+    six = BASELINE_W + LEVELS[6]
+    points = make_points(day_start, [(10, BASELINE_W), (100, six), (60, six + 4500), (100, six), (10, BASELINE_W)])
+    runs = detect_runs(points, BASELINE_W, EV)
+
+    assert [(r.level_w, r.start, r.end) for r in runs] == [
+        (LEVELS[6], day_start + timedelta(seconds=10 * 30), day_start + timedelta(seconds=270 * 30))
+    ]
+
+
 def test_detect_run_open_at_end(day_start: datetime, charge_w: float) -> None:
     points = make_points(day_start, [(10, BASELINE_W), (30, charge_w)])
     runs = detect_runs(points, BASELINE_W, EV)
