@@ -6,6 +6,7 @@ It looks for sustained power above the house baseline, then matches each run to 
 
 from __future__ import annotations
 
+from bisect import bisect_left, bisect_right
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
@@ -134,22 +135,41 @@ def _split_run(
     baseline: float,
     rules: Level,
 ) -> list[Run]:
-    """Close a run. A short dip splits it when the level near the dip changes.
+    """Close a run. A short dip splits it when the level near the dip changes. A jump splits it when the device
+    starts or stops there.
 
     ``run`` has the points of the run above the threshold. Each dip is the number of these points before it,
     its start and its end. The level of each side comes from ``STEP_FAR`` next to the dip, because the device
     can change its level later in the run without a dip.
+
+    A jump is a change of the level from one point to the next, without a dip. A different load can keep the power
+    above the threshold before or after the device. The jump is then the start or the stop of the device: it is
+    the higher level of the two sides, or more. A load that starts in the run gives a smaller jump.
     """
     runs: list[Run] = []
     first = 0
+    times = [ts for ts, _ in run]
     powers = [power for _, power in run]
-    for count, dip_start, dip_end in dips:
-        last_before, first_after = run[count - 1][0], run[count][0]
-        before = [power for ts, power in run[first:count] if ts >= last_before - STEP_FAR]
-        after = [power for ts, power in run[count:] if ts <= first_after + STEP_FAR]
-        if _nearest_level(before, baseline, rules) != _nearest_level(after, baseline, rules):
-            runs.append(_close_run(start, dip_start, powers[first:count], baseline, rules))
-            start, first = dip_end, count
+    at_dip = {count for count, _, _ in dips}
+    jumps = [
+        (k, run[k][0], run[k][0])
+        for k in range(1, len(run))
+        if k not in at_dip
+        and _nearest_level(powers[k - 1 : k], baseline, rules) != _nearest_level(powers[k : k + 1], baseline, rules)
+    ]
+    for count, split_start, split_end in sorted(dips + jumps):
+        if count <= first:
+            continue
+        last_before, first_after = times[count - 1], times[count]
+        before = powers[max(first, bisect_left(times, last_before - STEP_FAR)) : count]
+        after = powers[count : bisect_right(times, first_after + STEP_FAR)]
+        levels = _nearest_level(before, baseline, rules), _nearest_level(after, baseline, rules)
+        if levels[0] == levels[1]:
+            continue
+        if count not in at_dip and abs(median(after) - median(before)) < max(levels) * (1 - rules.tolerance):
+            continue
+        runs.append(_close_run(start, split_start, powers[first:count], baseline, rules))
+        start, first = split_end, count
     runs.append(_close_run(start, end, powers[first:], baseline, rules))
     return runs
 

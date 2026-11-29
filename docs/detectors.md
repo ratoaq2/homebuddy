@@ -68,17 +68,22 @@ sensor. If it has a status sensor, use a [`state`](#state) detector. These are m
 3. A run ends when the power stays below that threshold for more than 1 minute. A shorter drop also ends the
    run when the level changes at the drop: the level of the 2 minutes after the drop is different from the
    level of the 2 minutes before it. A restart of Home Assistant can give a short drop.
-4. homebuddy ignores a run shorter than `min_duration`.
-5. homebuddy ignores a run that is not a run of the device:
+4. A jump of the power also ends a run and starts a new one, without a drop. The level of the 2 minutes
+   after the jump is different from the level of the 2 minutes before it. The jump is at least
+   `higher level x (1 - tolerance)`, so the device starts or stops there. A different load can keep the power
+   above the threshold before or after the device, for example a heat pump. A load that starts in the run
+   gives a smaller jump, so the run stays.
+5. homebuddy ignores a run shorter than `min_duration`.
+6. homebuddy ignores a run that is not a run of the device:
    - A run does not stop. A run with more than 5 % of its points below the threshold is ignored.
    - The step of the power at the start or at the end of the run is at least
      `lowest level x (1 - tolerance)`. The step is the power of the run minus the power of the house, in the
      2 minutes before the start or after the end. The baseline is the low level of the day, so a smaller load
      gets above the threshold when the house uses more power.
-6. The floor of a run is the 10th percentile of its power. The level of the run is the one from `levels_w`
+7. The floor of a run is the 10th percentile of its power. The level of the run is the one from `levels_w`
    that is nearest to `floor - baseline`. Other loads in the house add power on top of the device, so they do
    not change the floor.
-7. The power of the run is its level. The energy is `level x duration`. It is not the measured power.
+8. The power of the run is its level. The energy is `level x duration`. It is not the measured power.
 
 A run has no label. The power column shows its level. The chart of the sensor shows the baseline as a
 horizontal line.
